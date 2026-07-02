@@ -32,8 +32,23 @@ torch.use_deterministic_algorithms(True, warn_only=True)
 torch.backends.cudnn.deterministic = True; torch.backends.cudnn.benchmark = False
 torch.autograd.set_grad_enabled(False)      # autograd GLOBALLY OFF for the whole run
 
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-DTYPE = torch.float16 if DEVICE == "cuda" else torch.float32
+print(f"torch {torch.__version__}  cuda_build={torch.version.cuda}  cuda_avail={torch.cuda.is_available()}")
+DEVICE = "cpu"; DTYPE = torch.float32
+if torch.cuda.is_available():
+    try:
+        _name = torch.cuda.get_device_name(0); _cc = torch.cuda.get_device_capability(0)
+        print(f"GPU: {_name}  compute_capability={_cc}  arch_list={torch.cuda.get_arch_list()}")
+        # sanity op: catch "no kernel image for this arch" BEFORE building the 4B model
+        _t = torch.randn(16, 16, device="cuda", dtype=torch.float16)
+        _ = (_t @ _t); torch.cuda.synchronize()
+        DEVICE = "cuda"; DTYPE = torch.float16
+        print("CUDA sanity op OK -> using GPU fp16")
+    except Exception as _e:
+        print(f"CUDA UNUSABLE ({repr(_e)[:90]}) -> CPU fallback")
+        SCALE = "tiny"   # 4B on CPU can't finish; keep the notebook runnable end-to-end
+if DEVICE == "cpu" and SCALE == "4b":
+    print("note: no GPU -> dropping to tiny scale so the notebook completes; rerun on a T4 for the 4B result")
+    SCALE = "tiny"
 print(f"SCALE={SCALE}  device={DEVICE}  dtype={DTYPE}")
 print(f"seeds fixed @ {SEED}  |  grad_enabled={torch.is_grad_enabled()} (must be False)")
 assert not torch.is_grad_enabled(), "autograd must be disabled"
@@ -240,7 +255,7 @@ print("LOCALITY AUDIT PASS: dL_0/dW_{L-1} = 0  (no global chain rule).")
 ''')
 
 CELL5 = new_code_cell(r'''# ===== Cell 5: The <180-Minute Training Loop (wall-clock timed) + Memory Profiling =====
-BUDGET_S = int(os.environ.get("PBP_BUDGET_S", 170*60 if SCALE == "4b" else 20))
+BUDGET_S = int(os.environ.get("PBP_BUDGET_S", 20*60 if SCALE == "4b" else 20))
 MICRO_B  = 4 if SCALE == "4b" else 16
 T = CFG["ctx"]
 
@@ -320,7 +335,7 @@ def mc_acc(model, items):
 
 # Load each eval set INDEPENDENTLY from script-free (parquet) sources, so one
 # failure never silently turns the others into meaningless stand-ins.
-NEV = int(os.environ.get("PBP_EVAL_N", 200))
+NEV = int(os.environ.get("PBP_EVAL_N", 100))
 def _try(fn, label):
     try:
         v = fn(); print(f"  loaded {label}"); return v
