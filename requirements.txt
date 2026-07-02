@@ -1,0 +1,13 @@
+# Core (the algorithm itself needs only torch — no autograd is used)
+torch>=2.0
+numpy>=1.24
+
+# Data ingestion + tokenizer training (zero pretrained assets)
+datasets>=2.14
+tokenizers>=0.15
+
+# Figures / profiling
+matplotlib>=3.7
+
+# Notebook authoring (dev only)
+nbformat>=5.9
